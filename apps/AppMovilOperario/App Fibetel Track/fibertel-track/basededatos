@@ -1,0 +1,233 @@
+-- WARNING: This schema is for context only and is not meant to be run.
+-- Table order and constraints may not be valid for execution.
+
+CREATE TABLE cerlum.attendances (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  technician_id uuid NOT NULL,
+  zone text,
+  location text,
+  check_in timestamp without time zone NOT NULL,
+  check_out timestamp without time zone,
+  CONSTRAINT attendances_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_attendance_technician FOREIGN KEY (technician_id) REFERENCES cerlum.technicians(id)
+);
+CREATE TABLE cerlum.auth_users (
+  id uuid NOT NULL,
+  role_id uuid NOT NULL,
+  status text NOT NULL CHECK (status = ANY (ARRAY['active'::text, 'inactive'::text, 'suspended'::text])),
+  last_sign_in_at timestamp without time zone,
+  CONSTRAINT auth_users_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_auth_users_role FOREIGN KEY (role_id) REFERENCES cerlum.role(id)
+);
+CREATE TABLE cerlum.customers (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  document_type text NOT NULL CHECK (document_type = ANY (ARRAY['DNI'::text, 'RUC'::text])),
+  document_number text NOT NULL UNIQUE,
+  full_name text NOT NULL,
+  phone text,
+  email text,
+  billing_document_type text NOT NULL CHECK (billing_document_type = ANY (ARRAY['BOLETA'::text, 'FACTURA'::text, 'PROFORMA'::text])),
+  created_at timestamp without time zone DEFAULT now(),
+  uisp_client_id text UNIQUE,
+  CONSTRAINT customers_pkey PRIMARY KEY (id)
+);
+CREATE TABLE cerlum.electronic_documents (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  invoice_id uuid,
+  payment_id uuid,
+  type text NOT NULL CHECK (type = ANY (ARRAY['BOLETA'::text, 'FACTURA'::text, 'PROFORMA'::text])),
+  series text,
+  number integer,
+  external_id text,
+  pdf_url text,
+  sunat_status text,
+  xml_url text,
+  emitted_at timestamp with time zone DEFAULT now(),
+  response_data jsonb,
+  CONSTRAINT electronic_documents_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_doc_invoice FOREIGN KEY (invoice_id) REFERENCES cerlum.invoices(id),
+  CONSTRAINT fk_doc_payment FOREIGN KEY (payment_id) REFERENCES cerlum.payments(id)
+);
+CREATE TABLE cerlum.invoices (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  service_id uuid NOT NULL,
+  period text NOT NULL,
+  subtotal numeric NOT NULL,
+  igv numeric,
+  total numeric,
+  status text NOT NULL CHECK (status = ANY (ARRAY['pending'::text, 'paid'::text, 'invoiced'::text])),
+  due_date date NOT NULL,
+  payment_link text,
+  izipay_order_id text,
+  CONSTRAINT invoices_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_invoice_service FOREIGN KEY (service_id) REFERENCES cerlum.services(id)
+);
+CREATE TABLE cerlum.materials (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  code text UNIQUE,
+  unit text NOT NULL,
+  CONSTRAINT materials_pkey PRIMARY KEY (id)
+);
+CREATE TABLE cerlum.nap_ports (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  nap_id uuid NOT NULL,
+  port_number integer NOT NULL,
+  status text NOT NULL DEFAULT 'free'::text CHECK (status = ANY (ARRAY['free'::text, 'occupied'::text, 'damaged'::text])),
+  connected_service_id uuid,
+  updated_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT nap_ports_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_nap_ports_nap FOREIGN KEY (nap_id) REFERENCES cerlum.naps(id),
+  CONSTRAINT fk_nap_ports_service FOREIGN KEY (connected_service_id) REFERENCES cerlum.services(id)
+);
+CREATE TABLE cerlum.naps (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  latitude numeric NOT NULL,
+  longitude numeric NOT NULL,
+  total_ports integer NOT NULL DEFAULT 16,
+  zone text,
+  created_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT naps_pkey PRIMARY KEY (id)
+);
+CREATE TABLE cerlum.payment_allocations (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  payment_id uuid NOT NULL,
+  invoice_id uuid NOT NULL,
+  amount_applied numeric NOT NULL CHECK (amount_applied > 0::numeric),
+  CONSTRAINT payment_allocations_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_allocation_payment FOREIGN KEY (payment_id) REFERENCES cerlum.payments(id),
+  CONSTRAINT fk_allocation_invoice FOREIGN KEY (invoice_id) REFERENCES cerlum.invoices(id)
+);
+CREATE TABLE cerlum.payments (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  customer_id uuid NOT NULL,
+  transaction_reference text UNIQUE,
+  payment_method text NOT NULL CHECK (payment_method = ANY (ARRAY['YAPE'::text, 'CARD'::text])),
+  amount_received numeric NOT NULL,
+  payment_date timestamp without time zone DEFAULT now(),
+  raw_webhook_data jsonb,
+  CONSTRAINT payments_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_payment_customer FOREIGN KEY (customer_id) REFERENCES cerlum.customers(id)
+);
+CREATE TABLE cerlum.plans (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  price numeric NOT NULL,
+  download_speed integer NOT NULL,
+  upload_speed integer NOT NULL,
+  CONSTRAINT plans_pkey PRIMARY KEY (id)
+);
+CREATE TABLE cerlum.role (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL UNIQUE,
+  CONSTRAINT role_pkey PRIMARY KEY (id)
+);
+CREATE TABLE cerlum.services (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  customer_id uuid NOT NULL,
+  plan_id uuid,
+  address_text text NOT NULL,
+  latitude numeric,
+  longitude numeric,
+  uisp_service_id text,
+  status text NOT NULL CHECK (status = ANY (ARRAY['active'::text, 'suspended'::text])),
+  billing_day integer CHECK (billing_day >= 1 AND billing_day <= 28),
+  monthly_amount numeric NOT NULL,
+  unms_device_id text,
+  last_uisp_sync timestamp with time zone,
+  sync_status text NOT NULL DEFAULT 'pending'::text CHECK (sync_status = ANY (ARRAY['pending'::text, 'ok'::text, 'error'::text])),
+  sync_attempts integer NOT NULL DEFAULT 0,
+  CONSTRAINT services_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_services_customer FOREIGN KEY (customer_id) REFERENCES cerlum.customers(id),
+  CONSTRAINT fk_services_plan FOREIGN KEY (plan_id) REFERENCES cerlum.plans(id)
+);
+CREATE TABLE cerlum.stock_movements (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  material_id uuid NOT NULL,
+  technician_id uuid NOT NULL,
+  ticket_id uuid,
+  quantity numeric NOT NULL,
+  movement_type text NOT NULL CHECK (movement_type = ANY (ARRAY['withdrawal'::text, 'consumption'::text, 'return'::text])),
+  created_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT stock_movements_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_stock_material FOREIGN KEY (material_id) REFERENCES cerlum.materials(id),
+  CONSTRAINT fk_stock_technician FOREIGN KEY (technician_id) REFERENCES cerlum.technicians(id),
+  CONSTRAINT fk_stock_ticket FOREIGN KEY (ticket_id) REFERENCES cerlum.tickets(id)
+);
+CREATE TABLE cerlum.technicians (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  full_name text NOT NULL,
+  phone text,
+  zone text,
+  status text NOT NULL CHECK (status = ANY (ARRAY['active'::text, 'inactive'::text])),
+  email text,
+  CONSTRAINT technicians_pkey PRIMARY KEY (id)
+);
+CREATE TABLE cerlum.ticket_executions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  ticket_id uuid NOT NULL,
+  nap_port_id uuid,
+  signal_dbm numeric,
+  notes text,
+  photos_urls ARRAY,
+  executed_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT ticket_executions_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_execution_ticket FOREIGN KEY (ticket_id) REFERENCES cerlum.tickets(id),
+  CONSTRAINT fk_execution_port FOREIGN KEY (nap_port_id) REFERENCES cerlum.nap_ports(id)
+);
+CREATE TABLE cerlum.ticket_messages (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  ticket_id uuid NOT NULL,
+  sender_type text NOT NULL CHECK (sender_type = ANY (ARRAY['customer'::text, 'staff'::text])),
+  message text NOT NULL,
+  attachment_url text,
+  created_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT ticket_messages_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_ticket_message_ticket FOREIGN KEY (ticket_id) REFERENCES cerlum.tickets(id)
+);
+CREATE TABLE cerlum.tickets (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  type text NOT NULL CHECK (type = ANY (ARRAY['ticket'::text, 'work_order'::text])),
+  customer_id uuid NOT NULL,
+  service_id uuid,
+  technician_id uuid,
+  category text,
+  priority text CHECK (priority = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text, 'urgent'::text])),
+  status text NOT NULL CHECK (status = ANY (ARRAY['open'::text, 'in_progress'::text, 'completed'::text, 'closed'::text])),
+  subject text NOT NULL,
+  description text,
+  created_at timestamp without time zone DEFAULT now(),
+  completed_at timestamp without time zone,
+  CONSTRAINT tickets_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_workitem_customer FOREIGN KEY (customer_id) REFERENCES cerlum.customers(id),
+  CONSTRAINT fk_workitem_service FOREIGN KEY (service_id) REFERENCES cerlum.services(id),
+  CONSTRAINT fk_workitem_technician FOREIGN KEY (technician_id) REFERENCES cerlum.technicians(id)
+);
+CREATE TABLE cerlum.tool_loans (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  tool_id uuid NOT NULL,
+  technician_id uuid NOT NULL,
+  loan_date timestamp without time zone DEFAULT now(),
+  return_date timestamp without time zone,
+  returned boolean DEFAULT false,
+  CONSTRAINT tool_loans_pkey PRIMARY KEY (id),
+  CONSTRAINT fk_loan_tool FOREIGN KEY (tool_id) REFERENCES cerlum.tools(id),
+  CONSTRAINT fk_loan_technician FOREIGN KEY (technician_id) REFERENCES cerlum.technicians(id)
+);
+CREATE TABLE cerlum.tools (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  code text NOT NULL UNIQUE,
+  description text,
+  status text NOT NULL CHECK (status = ANY (ARRAY['available'::text, 'borrowed'::text, 'damaged'::text])),
+  CONSTRAINT tools_pkey PRIMARY KEY (id)
+);
+CREATE TABLE cerlum.usuarios (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  nombre text,
+  email text,
+  CONSTRAINT usuarios_pkey PRIMARY KEY (id)
+);

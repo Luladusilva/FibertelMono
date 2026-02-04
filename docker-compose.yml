@@ -1,0 +1,85 @@
+version: '3.8'
+
+services:
+  # ==========================================
+  # BACKEND (NestJS)
+  # ==========================================
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    container_name: cerlum-backend
+    restart: always
+    env_file:
+      - .env
+    environment:
+      # Configuración del Servidor
+      PORT: ${PORT:-3000}
+      NODE_ENV: development
+      
+      # Base de Datos y Seguridad (Comentadas como pediste)
+      #SUPABASE_URL: ${SUPABASE_URL}
+      #SUPABASE_KEY: ${SUPABASE_KEY}
+      #JWT_SECRET: ${JWT_SECRET}
+      
+      # Integraciones Fibertel
+      #UISP_URL: ${UISP_URL}
+      #UISP_API_KEY: ${UISP_API_KEY}
+      #FB_WHATSAPP_TOKEN: ${FB_WHATSAPP_TOKEN}
+      #FB_PHONE_NUMBER_ID: ${FB_PHONE_NUMBER_ID}
+      #FB_API_VERSION: ${FB_API_VERSION:-v18.0}
+      #IZIPAY_MERCHANT_ID: ${IZIPAY_MERCHANT_ID}
+      
+    ports:
+      - "${PORT:-3000}:${PORT:-3000}"
+    
+    # REGLA DE ORO: No montamos la raíz completa en el backend 
+    # para evitar que Windows borre el /dist interno de Docker.
+    volumes:
+      - ./apps/backend:/app/apps/backend
+      - /app/apps/backend/node_modules
+      - /app/node_modules
+
+  # ==========================================
+  # FRONTEND CLIENTE (Vite/React)
+  # ==========================================
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    container_name: cerlum-frontend-cliente
+    restart: always
+    ports:
+      - "5173:5173"
+    env_file:
+      - apps/frontendCliente/.env
+    environment:
+      - VITE_API_URL=${VITE_API_URL:-http://localhost:3000}
+    volumes:
+      - ./apps/frontendCliente:/app/apps/frontendCliente
+      - /app/apps/frontendCliente/node_modules
+      - /app/node_modules
+    depends_on:
+      - backend
+
+  # ==========================================
+  # FRONTEND ADMIN (Dashboard)
+  # ==========================================
+  frontend-admin:
+    build:
+      context: .
+      dockerfile: docker/web-admin.Dockerfile
+    container_name: cerlum-frontend-admin
+    restart: always
+    ports:
+      - "5174:5174"
+    env_file:
+      - apps/frontendAdmin/.env
+    environment:
+      - VITE_API_URL=${VITE_API_URL:-http://localhost:3000}
+    volumes:
+      - ./apps/frontendAdmin:/app/apps/frontendAdmin
+      - /app/apps/frontendAdmin/node_modules
+      - /app/node_modules
+    depends_on:
+      - backend
